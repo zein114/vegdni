@@ -1,0 +1,543 @@
+'use client';
+
+import { useState, useEffect, useCallback } from 'react';
+import { useParams, useRouter } from 'next/navigation';
+import Link from 'next/link';
+import {
+  ArrowLeft,
+  Upload,
+  Brain,
+  CheckSquare,
+  MessageSquare,
+  LayoutDashboard,
+  Mic2,
+  ChevronDown,
+  ChevronUp,
+  Calendar,
+  Users,
+  Lightbulb,
+  AlertTriangle,
+} from 'lucide-react';
+import { formatDistanceToNow } from 'date-fns';
+
+import type { Project, Meeting, Task, ProcessedMeeting } from '@/lib/types';
+import {
+  getProject,
+  getMeetings,
+  saveMeeting,
+  getAllTasks,
+  updateTaskStatus,
+  getProjectMemory,
+} from '@/lib/storage';
+
+import UploadModal from '@/components/UploadModal';
+import ChatInterface from '@/components/ChatInterface';
+import TaskBoard from '@/components/TaskBoard';
+import MemoryView from '@/components/MemoryView';
+
+type Tab = 'overview' | 'meetings' | 'tasks' | 'memory' | 'chat';
+
+const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'meetings', label: 'Meetings', icon: Mic2 },
+  { id: 'tasks', label: 'Tasks', icon: CheckSquare },
+  { id: 'memory', label: 'Memory', icon: Brain },
+  { id: 'chat', label: 'Ask AI', icon: MessageSquare },
+];
+
+function buildProjectMemory(meetings: Meeting[]): string {
+  if (meetings.length === 0) return 'No meetings recorded yet.';
+
+  const technologies = [...new Set(meetings.flatMap((m) => m.technologies))];
+  const decisions = meetings.flatMap((m) =>
+    m.decisions.map((d) => `- [${m.title}] ${d.description}${d.rationale ? ` (Reason: ${d.rationale})` : ''}`)
+  );
+  const tasks = meetings.flatMap((m) =>
+    m.tasks.map(
+      (t) => `- ${t.status === 'done' ? '[DONE]' : '[PENDING]'} ${t.description}${t.assignee ? ` — Assigned to: ${t.assignee}` : ''}`
+    )
+  );
+  const blockers = meetings.flatMap((m) => m.blockers.map((b) => `- ${b}`));
+  const summaries = meetings.map(
+    (m) => `## ${m.title} (${formatDistanceToNow(new Date(m.date), { addSuffix: true })})\n${m.summary}`
+  );
+
+  return [
+    `MEETINGS: ${meetings.length}`,
+    technologies.length > 0 ? `\nTECHNOLOGY STACK:\n${technologies.map((t) => `- ${t}`).join('\n')}` : '',
+    decisions.length > 0 ? `\nDECISIONS MADE:\n${decisions.join('\n')}` : '',
+    tasks.length > 0 ? `\nTASKS:\n${tasks.join('\n')}` : '',
+    blockers.length > 0 ? `\nBLOCKERS ENCOUNTERED:\n${blockers.join('\n')}` : '',
+    `\nMEETING SUMMARIES:\n${summaries.join('\n\n')}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+function MeetingCard({ meeting, onToggle, expanded }: { meeting: Meeting; onToggle: () => void; expanded: boolean }) {
+  const totalTasks = meeting.tasks.length;
+  const doneTasks = meeting.tasks.filter((t) => t.status === 'done').length;
+
+  return (
+    <div className="rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden transition-all hover:border-zinc-700">
+      <button className="w-full text-left p-5" onClick={onToggle}>
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex-1 min-w-0">
+            <h3 className="font-semibold text-zinc-100">{meeting.title}</h3>
+            <p className="mt-1 text-xs text-zinc-500 flex items-center gap-2">
+              <Calendar className="h-3 w-3" />
+              {formatDistanceToNow(new Date(meeting.date), { addSuffix: true })}
+              {meeting.speakers.length > 0 && (
+                <>
+                  <span className="mx-1">·</span>
+                  <Users className="h-3 w-3" />
+                  {meeting.speakers.join(', ')}
+                </>
+              )}
+            </p>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            {totalTasks > 0 && (
+              <span className="text-xs text-zinc-500">
+                {doneTasks}/{totalTasks} tasks
+              </span>
+            )}
+            {expanded ? <ChevronUp className="h-4 w-4 text-zinc-500" /> : <ChevronDown className="h-4 w-4 text-zinc-500" />}
+          </div>
+        </div>
+        <p className="mt-2 text-sm text-zinc-400 line-clamp-2">{meeting.summary}</p>
+      </button>
+
+      {expanded && (
+        <div className="border-t border-zinc-800 px-5 pb-5 pt-4 space-y-5">
+          {meeting.keyPoints.length > 0 && (
+            <div>
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">Key Points</p>
+              <ul className="space-y-1.5">
+                {meeting.keyPoints.map((pt, i) => (
+                  <li key={i} className="flex items-start gap-2 text-sm text-zinc-300">
+                    <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    {pt}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {meeting.decisions.length > 0 && (
+            <div>
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">Decisions</p>
+              <ul className="space-y-1.5">
+                {meeting.decisions.map((d) => (
+                  <li key={d.id} className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-sm">
+                    <span className="text-emerald-300">{d.description}</span>
+                    {d.rationale && <span className="block mt-0.5 text-xs text-zinc-500">{d.rationale}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {meeting.tasks.length > 0 && (
+            <div>
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">Action Items</p>
+              <ul className="space-y-1.5">
+                {meeting.tasks.map((t) => (
+                  <li key={t.id} className="flex items-start gap-2 text-sm">
+                    <span
+                      className={`mt-0.5 h-4 w-4 shrink-0 rounded-full border ${
+                        t.status === 'done' ? 'border-emerald-500 bg-emerald-500' : 'border-zinc-600'
+                      }`}
+                    />
+                    <span className={t.status === 'done' ? 'line-through text-zinc-600' : 'text-zinc-300'}>
+                      {t.assignee && <span className="font-medium text-zinc-100">{t.assignee} → </span>}
+                      {t.description}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {meeting.blockers.length > 0 && (
+            <div>
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">Blockers</p>
+              {meeting.blockers.map((b, i) => (
+                <div key={i} className="flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-sm text-amber-300">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  {b}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {meeting.technologies.length > 0 && (
+            <div>
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">Technologies</p>
+              <div className="flex flex-wrap gap-1.5">
+                {meeting.technologies.map((tech) => (
+                  <span key={tech} className="rounded-full bg-zinc-800 px-2.5 py-0.5 text-xs text-zinc-300">
+                    {tech}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function ProjectPage() {
+  const params = useParams();
+  const router = useRouter();
+  const id = params.id as string;
+
+  const [project, setProject] = useState<Project | null>(null);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [tab, setTab] = useState<Tab>('overview');
+  const [showUpload, setShowUpload] = useState(false);
+  const [expandedMeeting, setExpandedMeeting] = useState<string | null>(null);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    const p = getProject(id);
+    if (!p) { router.push('/projects'); return; }
+    setProject(p);
+    setMeetings(getMeetings(id));
+    setMounted(true);
+  }, [id, router]);
+
+  const handleSaveMeeting = useCallback(
+    (title: string, transcript: string, result: ProcessedMeeting) => {
+      if (!project) return;
+      const now = new Date().toISOString();
+      const meetingId = `meeting-${Date.now()}`;
+
+      const newMeeting: Meeting = {
+        id: meetingId,
+        projectId: id,
+        title,
+        date: now,
+        transcript,
+        summary: result.summary,
+        language: result.language,
+        keyPoints: result.keyPoints,
+        decisions: result.decisions.map((d, i) => ({
+          id: `dec-${meetingId}-${i}`,
+          meetingId,
+          projectId: id,
+          description: d.description,
+          rationale: d.rationale,
+        })),
+        tasks: result.tasks.map((t, i) => ({
+          id: `task-${meetingId}-${i}`,
+          meetingId,
+          projectId: id,
+          description: t.description,
+          assignee: t.assignee,
+          deadline: t.deadline,
+          status: 'todo',
+        })),
+        blockers: result.blockers,
+        technologies: result.technologies,
+        speakers: result.speakers,
+        createdAt: now,
+      };
+
+      saveMeeting(newMeeting);
+      const updated = getMeetings(id);
+      setMeetings(updated);
+      setProject(getProject(id));
+      setShowUpload(false);
+      setExpandedMeeting(meetingId);
+      setTab('meetings');
+    },
+    [id, project]
+  );
+
+  const handleStatusChange = useCallback(
+    (meetingId: string, taskId: string, status: Task['status']) => {
+      updateTaskStatus(id, meetingId, taskId, status);
+      setMeetings(getMeetings(id));
+    },
+    [id]
+  );
+
+  const memory = getProjectMemory(id);
+  const projectMemory = buildProjectMemory(meetings);
+
+  const allTasks = getAllTasks(id);
+  const pendingTasks = allTasks.filter((t) => t.status !== 'done');
+  const doneTasks = allTasks.filter((t) => t.status === 'done');
+
+  if (!mounted || !project) {
+    return (
+      <div className="mx-auto max-w-5xl px-4 py-12">
+        <div className="h-8 w-48 skeleton rounded-lg mb-4" />
+        <div className="h-64 skeleton rounded-xl" />
+      </div>
+    );
+  }
+
+  const projectContext = `Project: ${project.name}\n${project.description}\n${projectMemory}`;
+
+  return (
+    <>
+      {showUpload && (
+        <UploadModal
+          projectId={id}
+          projectContext={projectContext}
+          onSave={handleSaveMeeting}
+          onClose={() => setShowUpload(false)}
+        />
+      )}
+
+      <div className="flex flex-1 flex-col">
+        {/* Project header */}
+        <div className="border-b border-zinc-800 bg-zinc-900/50">
+          <div className="mx-auto max-w-5xl px-4 py-6">
+            <Link href="/projects" className="mb-4 inline-flex items-center gap-1.5 text-sm text-zinc-500 hover:text-zinc-300 transition-colors">
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Projects
+            </Link>
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h1 className="text-2xl font-bold text-white">{project.name}</h1>
+                {project.description && (
+                  <p className="mt-1 text-sm text-zinc-400">{project.description}</p>
+                )}
+                <div className="mt-3 flex flex-wrap gap-4 text-sm text-zinc-500">
+                  <span>{meetings.length} meeting{meetings.length !== 1 ? 's' : ''}</span>
+                  <span>{allTasks.length} tasks</span>
+                  <span>{memory.decisions.length} decisions</span>
+                  <span>{memory.technologies.length > 0 ? memory.technologies.slice(0, 3).join(', ') : 'No tech stack yet'}</span>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowUpload(true)}
+                className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-violet-500"
+              >
+                <Upload className="h-4 w-4" />
+                Upload Meeting
+              </button>
+            </div>
+          </div>
+
+          {/* Tabs */}
+          <div className="mx-auto max-w-5xl px-4">
+            <div className="flex gap-1 overflow-x-auto">
+              {TABS.map((t) => {
+                const Icon = t.icon;
+                const isActive = tab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    onClick={() => setTab(t.id)}
+                    className={`flex shrink-0 items-center gap-1.5 border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
+                      isActive
+                        ? 'border-violet-500 text-violet-400'
+                        : 'border-transparent text-zinc-500 hover:text-zinc-300'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" />
+                    {t.label}
+                    {t.id === 'tasks' && pendingTasks.length > 0 && (
+                      <span className="ml-1 rounded-full bg-violet-600/20 px-1.5 py-0.5 text-xs text-violet-400">
+                        {pendingTasks.length}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Tab content */}
+        <div className={`flex-1 ${tab === 'chat' ? 'flex flex-col' : ''}`}>
+          {tab === 'overview' && (
+            <div className="mx-auto w-full max-w-5xl px-4 py-8">
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 mb-8">
+                {[
+                  { label: 'Meetings', value: meetings.length, color: 'text-violet-400' },
+                  { label: 'Total Tasks', value: allTasks.length, color: 'text-blue-400' },
+                  { label: 'Completed', value: doneTasks.length, color: 'text-emerald-400' },
+                  { label: 'Decisions', value: memory.decisions.length, color: 'text-amber-400' },
+                ].map((s) => (
+                  <div key={s.label} className="rounded-xl border border-zinc-800 bg-zinc-900 p-4 text-center">
+                    <p className={`text-3xl font-bold ${s.color}`}>{s.value}</p>
+                    <p className="mt-1 text-xs text-zinc-500">{s.label}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                {/* Recent meetings */}
+                <div>
+                  <h2 className="mb-3 text-sm font-medium text-zinc-400">Recent Meetings</h2>
+                  {meetings.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-zinc-800 p-8 text-center text-sm text-zinc-600">
+                      No meetings yet.{' '}
+                      <button onClick={() => setShowUpload(true)} className="text-violet-400 hover:text-violet-300">
+                        Upload your first one.
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {[...meetings].reverse().slice(0, 3).map((m) => (
+                        <button
+                          key={m.id}
+                          onClick={() => { setTab('meetings'); setExpandedMeeting(m.id); }}
+                          className="w-full rounded-lg border border-zinc-800 bg-zinc-900 p-3 text-left transition-colors hover:border-zinc-700"
+                        >
+                          <p className="text-sm font-medium text-zinc-200">{m.title}</p>
+                          <p className="mt-0.5 text-xs text-zinc-600">
+                            {formatDistanceToNow(new Date(m.date), { addSuffix: true })} ·{' '}
+                            {m.tasks.length} tasks · {m.decisions.length} decisions
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Pending tasks snapshot */}
+                <div>
+                  <h2 className="mb-3 text-sm font-medium text-zinc-400">Pending Tasks</h2>
+                  {pendingTasks.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-zinc-800 p-8 text-center text-sm text-zinc-600">
+                      All caught up! No pending tasks.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {pendingTasks.slice(0, 5).map((t) => (
+                        <div key={t.id} className="flex items-start gap-2.5 rounded-lg border border-zinc-800 bg-zinc-900 p-3">
+                          <div className={`mt-0.5 h-2 w-2 shrink-0 rounded-full ${t.status === 'in-progress' ? 'bg-amber-400' : 'bg-zinc-600'}`} />
+                          <div className="min-w-0">
+                            <p className="text-sm text-zinc-300 truncate">{t.description}</p>
+                            {t.assignee && <p className="text-xs text-zinc-600">{t.assignee}</p>}
+                          </div>
+                        </div>
+                      ))}
+                      {pendingTasks.length > 5 && (
+                        <button
+                          onClick={() => setTab('tasks')}
+                          className="text-xs text-violet-400 hover:text-violet-300"
+                        >
+                          + {pendingTasks.length - 5} more tasks
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Tech stack */}
+                {memory.technologies.length > 0 && (
+                  <div>
+                    <h2 className="mb-3 text-sm font-medium text-zinc-400">Technology Stack</h2>
+                    <div className="flex flex-wrap gap-2">
+                      {memory.technologies.map((tech) => (
+                        <span key={tech} className="rounded-full border border-violet-600/30 bg-violet-600/10 px-3 py-1 text-sm text-violet-300">
+                          {tech}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Quick AI prompts */}
+                <div>
+                  <h2 className="mb-3 text-sm font-medium text-zinc-400">Ask Your Project</h2>
+                  <div className="space-y-2">
+                    {[
+                      'Why did we choose this stack?',
+                      'What tasks are still incomplete?',
+                      'What was the last blocker?',
+                    ].map((q) => (
+                      <button
+                        key={q}
+                        onClick={() => setTab('chat')}
+                        className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-left text-sm text-zinc-400 transition-colors hover:border-violet-600/30 hover:text-violet-300"
+                      >
+                        <MessageSquare className="mr-2 inline h-3.5 w-3.5" />
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'meetings' && (
+            <div className="mx-auto w-full max-w-5xl px-4 py-8">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-sm font-medium text-zinc-400">{meetings.length} meetings</h2>
+                <button
+                  onClick={() => setShowUpload(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-300"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  Add Meeting
+                </button>
+              </div>
+
+              {meetings.length === 0 ? (
+                <div className="flex flex-col items-center gap-4 py-24 text-center">
+                  <Mic2 className="h-10 w-10 text-zinc-700" />
+                  <div>
+                    <p className="font-medium text-zinc-400">No meetings yet</p>
+                    <p className="mt-1 text-sm text-zinc-600">Upload audio recordings or paste transcripts to get started.</p>
+                  </div>
+                  <button
+                    onClick={() => setShowUpload(true)}
+                    className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-violet-500"
+                  >
+                    <Upload className="h-4 w-4" />
+                    Upload First Meeting
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {[...meetings].reverse().map((m) => (
+                    <MeetingCard
+                      key={m.id}
+                      meeting={m}
+                      expanded={expandedMeeting === m.id}
+                      onToggle={() => setExpandedMeeting(expandedMeeting === m.id ? null : m.id)}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === 'tasks' && (
+            <div className="mx-auto w-full max-w-5xl px-4 py-8">
+              <TaskBoard tasks={allTasks} onStatusChange={handleStatusChange} />
+            </div>
+          )}
+
+          {tab === 'memory' && (
+            <div className="mx-auto w-full max-w-5xl px-4 py-8">
+              <MemoryView
+                technologies={memory.technologies}
+                decisions={memory.decisions}
+                blockers={memory.openBlockers}
+                meetings={meetings}
+              />
+            </div>
+          )}
+
+          {tab === 'chat' && (
+            <div className="flex flex-1 flex-col">
+              <ChatInterface projectMemory={projectMemory} />
+            </div>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
