@@ -17,18 +17,21 @@ import {
   Users,
   Lightbulb,
   AlertTriangle,
+  Loader2,
+  AlertCircle,
 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 
 import type { Project, Meeting, Task, ProcessedMeeting } from '@/lib/types';
 import {
   getProject,
-  getMeetings,
-  saveMeeting,
-  getAllTasks,
-  updateTaskStatus,
-  getProjectMemory,
-} from '@/lib/storage';
+  getMeetingsFull,
+  saveMeeting as dbSaveMeeting,
+  getAllTasksForProject,
+  updateTaskStatus as dbUpdateTaskStatus,
+  buildProjectContextText,
+  getProjectMemorySummary,
+} from '@/lib/db';
 
 import UploadModal from '@/components/UploadModal';
 import ChatInterface from '@/components/ChatInterface';
@@ -45,74 +48,86 @@ const TABS: { id: Tab; label: string; icon: React.ElementType }[] = [
   { id: 'chat', label: 'Ask AI', icon: MessageSquare },
 ];
 
-function buildProjectMemory(meetings: Meeting[]): string {
-  if (meetings.length === 0) return 'No meetings recorded yet.';
-
+function buildMemoryText(meetings: Meeting[]): string {
+  if (!meetings.length) return 'No meetings recorded yet.';
   const technologies = [...new Set(meetings.flatMap((m) => m.technologies))];
   const decisions = meetings.flatMap((m) =>
-    m.decisions.map((d) => `- [${m.title}] ${d.description}${d.rationale ? ` (Reason: ${d.rationale})` : ''}`)
+    m.decisions.map((d) => `- [${m.title}] ${d.description}`)
   );
   const tasks = meetings.flatMap((m) =>
     m.tasks.map(
-      (t) => `- ${t.status === 'done' ? '[DONE]' : '[PENDING]'} ${t.description}${t.assignee ? ` — Assigned to: ${t.assignee}` : ''}`
+      (t) =>
+        `- ${t.status === 'done' ? '[DONE]' : '[PENDING]'} ${t.description}${
+          t.assignee ? ` — ${t.assignee}` : ''
+        }`
     )
   );
   const blockers = meetings.flatMap((m) => m.blockers.map((b) => `- ${b}`));
-  const summaries = meetings.map(
-    (m) => `## ${m.title} (${formatDistanceToNow(new Date(m.date), { addSuffix: true })})\n${m.summary}`
-  );
-
+  const summaries = meetings.map((m) => `## ${m.title}\n${m.summary}`);
   return [
     `MEETINGS: ${meetings.length}`,
-    technologies.length > 0 ? `\nTECHNOLOGY STACK:\n${technologies.map((t) => `- ${t}`).join('\n')}` : '',
-    decisions.length > 0 ? `\nDECISIONS MADE:\n${decisions.join('\n')}` : '',
+    technologies.length > 0 ? `\nTECH STACK:\n${technologies.map((t) => `- ${t}`).join('\n')}` : '',
+    decisions.length > 0 ? `\nDECISIONS:\n${decisions.join('\n')}` : '',
     tasks.length > 0 ? `\nTASKS:\n${tasks.join('\n')}` : '',
-    blockers.length > 0 ? `\nBLOCKERS ENCOUNTERED:\n${blockers.join('\n')}` : '',
-    `\nMEETING SUMMARIES:\n${summaries.join('\n\n')}`,
+    blockers.length > 0 ? `\nBLOCKERS:\n${blockers.join('\n')}` : '',
+    `\nSUMMARIES:\n${summaries.join('\n\n')}`,
   ]
     .filter(Boolean)
     .join('\n');
 }
 
-function MeetingCard({ meeting, onToggle, expanded }: { meeting: Meeting; onToggle: () => void; expanded: boolean }) {
-  const totalTasks = meeting.tasks.length;
+function MeetingCard({
+  meeting,
+  expanded,
+  onToggle,
+}: {
+  meeting: Meeting;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
   const doneTasks = meeting.tasks.filter((t) => t.status === 'done').length;
 
   return (
-    <div className="rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden transition-all hover:border-zinc-700">
-      <button className="w-full text-left p-5" onClick={onToggle}>
+    <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 transition-all hover:border-zinc-700">
+      <button className="w-full p-5 text-left" onClick={onToggle}>
         <div className="flex items-start justify-between gap-4">
-          <div className="flex-1 min-w-0">
+          <div className="min-w-0 flex-1">
             <h3 className="font-semibold text-zinc-100">{meeting.title}</h3>
-            <p className="mt-1 text-xs text-zinc-500 flex items-center gap-2">
+            <p className="mt-1 flex items-center gap-2 text-xs text-zinc-500">
               <Calendar className="h-3 w-3" />
               {formatDistanceToNow(new Date(meeting.date), { addSuffix: true })}
               {meeting.speakers.length > 0 && (
                 <>
-                  <span className="mx-1">·</span>
+                  <span>·</span>
                   <Users className="h-3 w-3" />
                   {meeting.speakers.join(', ')}
                 </>
               )}
             </p>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
-            {totalTasks > 0 && (
+          <div className="flex shrink-0 items-center gap-3">
+            {meeting.tasks.length > 0 && (
               <span className="text-xs text-zinc-500">
-                {doneTasks}/{totalTasks} tasks
+                {doneTasks}/{meeting.tasks.length} tasks
               </span>
             )}
-            {expanded ? <ChevronUp className="h-4 w-4 text-zinc-500" /> : <ChevronDown className="h-4 w-4 text-zinc-500" />}
+            {expanded ? (
+              <ChevronUp className="h-4 w-4 text-zinc-500" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-zinc-500" />
+            )}
           </div>
         </div>
-        <p className="mt-2 text-sm text-zinc-400 line-clamp-2">{meeting.summary}</p>
+        <p className="mt-2 line-clamp-2 text-sm text-zinc-400">{meeting.summary}</p>
       </button>
 
       {expanded && (
-        <div className="border-t border-zinc-800 px-5 pb-5 pt-4 space-y-5">
+        <div className="space-y-5 border-t border-zinc-800 px-5 pb-5 pt-4">
           {meeting.keyPoints.length > 0 && (
             <div>
-              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">Key Points</p>
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
+                Key Points
+              </p>
               <ul className="space-y-1.5">
                 {meeting.keyPoints.map((pt, i) => (
                   <li key={i} className="flex items-start gap-2 text-sm text-zinc-300">
@@ -126,12 +141,16 @@ function MeetingCard({ meeting, onToggle, expanded }: { meeting: Meeting; onTogg
 
           {meeting.decisions.length > 0 && (
             <div>
-              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">Decisions</p>
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
+                Decisions
+              </p>
               <ul className="space-y-1.5">
                 {meeting.decisions.map((d) => (
-                  <li key={d.id} className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-sm">
-                    <span className="text-emerald-300">{d.description}</span>
-                    {d.rationale && <span className="block mt-0.5 text-xs text-zinc-500">{d.rationale}</span>}
+                  <li
+                    key={d.id}
+                    className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-sm text-emerald-300"
+                  >
+                    {d.description}
                   </li>
                 ))}
               </ul>
@@ -140,17 +159,27 @@ function MeetingCard({ meeting, onToggle, expanded }: { meeting: Meeting; onTogg
 
           {meeting.tasks.length > 0 && (
             <div>
-              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">Action Items</p>
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
+                Action Items
+              </p>
               <ul className="space-y-1.5">
                 {meeting.tasks.map((t) => (
                   <li key={t.id} className="flex items-start gap-2 text-sm">
                     <span
                       className={`mt-0.5 h-4 w-4 shrink-0 rounded-full border ${
-                        t.status === 'done' ? 'border-emerald-500 bg-emerald-500' : 'border-zinc-600'
+                        t.status === 'done'
+                          ? 'border-emerald-500 bg-emerald-500'
+                          : 'border-zinc-600'
                       }`}
                     />
-                    <span className={t.status === 'done' ? 'line-through text-zinc-600' : 'text-zinc-300'}>
-                      {t.assignee && <span className="font-medium text-zinc-100">{t.assignee} → </span>}
+                    <span
+                      className={
+                        t.status === 'done' ? 'text-zinc-600 line-through' : 'text-zinc-300'
+                      }
+                    >
+                      {t.assignee && (
+                        <span className="font-medium text-zinc-100">{t.assignee} → </span>
+                      )}
                       {t.description}
                     </span>
                   </li>
@@ -161,9 +190,14 @@ function MeetingCard({ meeting, onToggle, expanded }: { meeting: Meeting; onTogg
 
           {meeting.blockers.length > 0 && (
             <div>
-              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">Blockers</p>
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
+                Blockers
+              </p>
               {meeting.blockers.map((b, i) => (
-                <div key={i} className="flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-sm text-amber-300">
+                <div
+                  key={i}
+                  className="flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-sm text-amber-300"
+                >
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   {b}
                 </div>
@@ -173,10 +207,15 @@ function MeetingCard({ meeting, onToggle, expanded }: { meeting: Meeting; onTogg
 
           {meeting.technologies.length > 0 && (
             <div>
-              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">Technologies</p>
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
+                Technologies
+              </p>
               <div className="flex flex-wrap gap-1.5">
                 {meeting.technologies.map((tech) => (
-                  <span key={tech} className="rounded-full bg-zinc-800 px-2.5 py-0.5 text-xs text-zinc-300">
+                  <span
+                    key={tech}
+                    className="rounded-full bg-zinc-800 px-2.5 py-0.5 text-xs text-zinc-300"
+                  >
                     {tech}
                   </span>
                 ))}
@@ -196,92 +235,101 @@ export default function ProjectPage() {
 
   const [project, setProject] = useState<Project | null>(null);
   const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [allTasks, setAllTasks] = useState<Task[]>([]);
+  const [projectMemory, setProjectMemory] = useState('');
   const [tab, setTab] = useState<Tab>('overview');
   const [showUpload, setShowUpload] = useState(false);
   const [expandedMeeting, setExpandedMeeting] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
-  useEffect(() => {
-    const p = getProject(id);
-    if (!p) { router.push('/projects'); return; }
-    setProject(p);
-    setMeetings(getMeetings(id));
-    setMounted(true);
+  const reload = useCallback(async () => {
+    try {
+      const [p, ms, ts, mem] = await Promise.all([
+        getProject(id),
+        getMeetingsFull(id),
+        getAllTasksForProject(id),
+        buildProjectContextText(id),
+      ]);
+      if (!p) { router.push('/projects'); return; }
+      setProject(p);
+      setMeetings(ms);
+      setAllTasks(ts);
+      setProjectMemory(mem);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Failed to load project');
+    }
   }, [id, router]);
 
+  useEffect(() => {
+    reload().finally(() => setLoading(false));
+  }, [reload]);
+
   const handleSaveMeeting = useCallback(
-    (title: string, transcript: string, result: ProcessedMeeting) => {
-      if (!project) return;
-      const now = new Date().toISOString();
-      const meetingId = `meeting-${Date.now()}`;
-
-      const newMeeting: Meeting = {
-        id: meetingId,
-        projectId: id,
-        title,
-        date: now,
-        transcript,
-        summary: result.summary,
-        language: result.language,
-        keyPoints: result.keyPoints,
-        decisions: result.decisions.map((d, i) => ({
-          id: `dec-${meetingId}-${i}`,
-          meetingId,
-          projectId: id,
-          description: d.description,
-          rationale: d.rationale,
-        })),
-        tasks: result.tasks.map((t, i) => ({
-          id: `task-${meetingId}-${i}`,
-          meetingId,
-          projectId: id,
-          description: t.description,
-          assignee: t.assignee,
-          deadline: t.deadline,
-          status: 'todo',
-        })),
-        blockers: result.blockers,
-        technologies: result.technologies,
-        speakers: result.speakers,
-        createdAt: now,
-      };
-
-      saveMeeting(newMeeting);
-      const updated = getMeetings(id);
-      setMeetings(updated);
-      setProject(getProject(id));
-      setShowUpload(false);
-      setExpandedMeeting(meetingId);
-      setTab('meetings');
+    async (title: string, transcript: string, result: ProcessedMeeting) => {
+      setSaving(true);
+      try {
+        const newMeeting = await dbSaveMeeting(id, title, transcript, result);
+        await reload();
+        setShowUpload(false);
+        setExpandedMeeting(newMeeting.id);
+        setTab('meetings');
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Failed to save meeting');
+      } finally {
+        setSaving(false);
+      }
     },
-    [id, project]
+    [id, reload]
   );
 
   const handleStatusChange = useCallback(
-    (meetingId: string, taskId: string, status: Task['status']) => {
-      updateTaskStatus(id, meetingId, taskId, status);
-      setMeetings(getMeetings(id));
+    async (_meetingId: string, taskId: string, status: Task['status']) => {
+      await dbUpdateTaskStatus(taskId, status);
+      // Optimistic local update
+      setMeetings((prev) =>
+        prev.map((m) => ({
+          ...m,
+          tasks: m.tasks.map((t) => (t.id === taskId ? { ...t, status } : t)),
+        }))
+      );
+      setAllTasks((prev) =>
+        prev.map((t) => (t.id === taskId ? { ...t, status } : t))
+      );
     },
-    [id]
+    []
   );
 
-  const memory = getProjectMemory(id);
-  const projectMemory = buildProjectMemory(meetings);
-
-  const allTasks = getAllTasks(id);
+  const memory = getProjectMemorySummary(meetings);
   const pendingTasks = allTasks.filter((t) => t.status !== 'done');
   const doneTasks = allTasks.filter((t) => t.status === 'done');
 
-  if (!mounted || !project) {
+  if (loading) {
     return (
       <div className="mx-auto max-w-5xl px-4 py-12">
-        <div className="h-8 w-48 skeleton rounded-lg mb-4" />
+        <div className="mb-4 h-6 w-32 skeleton rounded" />
+        <div className="mb-6 h-10 w-64 skeleton rounded-lg" />
         <div className="h-64 skeleton rounded-xl" />
       </div>
     );
   }
 
-  const projectContext = `Project: ${project.name}\n${project.description}\n${projectMemory}`;
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-5xl px-4 py-16 text-center">
+        <AlertCircle className="mx-auto mb-4 h-10 w-10 text-red-400" />
+        <p className="font-medium text-red-300">{loadError}</p>
+        <Link href="/projects" className="mt-4 inline-block text-sm text-violet-400 hover:text-violet-300">
+          ← Back to projects
+        </Link>
+      </div>
+    );
+  }
+
+  if (!project) return null;
+
+  const projectContext = `Project: ${project.name}\n${project.description}\n${buildMemoryText(meetings)}`;
 
   return (
     <>
@@ -294,11 +342,23 @@ export default function ProjectPage() {
         />
       )}
 
+      {saving && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
+          <div className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900 px-6 py-4">
+            <Loader2 className="h-5 w-5 animate-spin text-violet-400" />
+            <span className="text-sm font-medium text-zinc-200">Saving to Supabase…</span>
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-1 flex-col">
-        {/* Project header */}
+        {/* Header */}
         <div className="border-b border-zinc-800 bg-zinc-900/50">
           <div className="mx-auto max-w-5xl px-4 py-6">
-            <Link href="/projects" className="mb-4 inline-flex items-center gap-1.5 text-sm text-zinc-500 hover:text-zinc-300 transition-colors">
+            <Link
+              href="/projects"
+              className="mb-4 inline-flex items-center gap-1.5 text-sm text-zinc-500 transition-colors hover:text-zinc-300"
+            >
               <ArrowLeft className="h-3.5 w-3.5" />
               Projects
             </Link>
@@ -312,7 +372,9 @@ export default function ProjectPage() {
                   <span>{meetings.length} meeting{meetings.length !== 1 ? 's' : ''}</span>
                   <span>{allTasks.length} tasks</span>
                   <span>{memory.decisions.length} decisions</span>
-                  <span>{memory.technologies.length > 0 ? memory.technologies.slice(0, 3).join(', ') : 'No tech stack yet'}</span>
+                  {memory.technologies.length > 0 && (
+                    <span>{memory.technologies.slice(0, 3).join(', ')}</span>
+                  )}
                 </div>
               </div>
               <button
@@ -357,9 +419,11 @@ export default function ProjectPage() {
 
         {/* Tab content */}
         <div className={`flex-1 ${tab === 'chat' ? 'flex flex-col' : ''}`}>
+
+          {/* OVERVIEW */}
           {tab === 'overview' && (
             <div className="mx-auto w-full max-w-5xl px-4 py-8">
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 mb-8">
+              <div className="mb-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
                 {[
                   { label: 'Meetings', value: meetings.length, color: 'text-violet-400' },
                   { label: 'Total Tasks', value: allTasks.length, color: 'text-blue-400' },
@@ -380,7 +444,10 @@ export default function ProjectPage() {
                   {meetings.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-zinc-800 p-8 text-center text-sm text-zinc-600">
                       No meetings yet.{' '}
-                      <button onClick={() => setShowUpload(true)} className="text-violet-400 hover:text-violet-300">
+                      <button
+                        onClick={() => setShowUpload(true)}
+                        className="text-violet-400 hover:text-violet-300"
+                      >
                         Upload your first one.
                       </button>
                     </div>
@@ -403,7 +470,7 @@ export default function ProjectPage() {
                   )}
                 </div>
 
-                {/* Pending tasks snapshot */}
+                {/* Pending tasks */}
                 <div>
                   <h2 className="mb-3 text-sm font-medium text-zinc-400">Pending Tasks</h2>
                   {pendingTasks.length === 0 ? (
@@ -413,10 +480,17 @@ export default function ProjectPage() {
                   ) : (
                     <div className="space-y-2">
                       {pendingTasks.slice(0, 5).map((t) => (
-                        <div key={t.id} className="flex items-start gap-2.5 rounded-lg border border-zinc-800 bg-zinc-900 p-3">
-                          <div className={`mt-0.5 h-2 w-2 shrink-0 rounded-full ${t.status === 'in-progress' ? 'bg-amber-400' : 'bg-zinc-600'}`} />
+                        <div
+                          key={t.id}
+                          className="flex items-start gap-2.5 rounded-lg border border-zinc-800 bg-zinc-900 p-3"
+                        >
+                          <div
+                            className={`mt-0.5 h-2 w-2 shrink-0 rounded-full ${
+                              t.status === 'in-progress' ? 'bg-amber-400' : 'bg-zinc-600'
+                            }`}
+                          />
                           <div className="min-w-0">
-                            <p className="text-sm text-zinc-300 truncate">{t.description}</p>
+                            <p className="truncate text-sm text-zinc-300">{t.description}</p>
                             {t.assignee && <p className="text-xs text-zinc-600">{t.assignee}</p>}
                           </div>
                         </div>
@@ -439,7 +513,10 @@ export default function ProjectPage() {
                     <h2 className="mb-3 text-sm font-medium text-zinc-400">Technology Stack</h2>
                     <div className="flex flex-wrap gap-2">
                       {memory.technologies.map((tech) => (
-                        <span key={tech} className="rounded-full border border-violet-600/30 bg-violet-600/10 px-3 py-1 text-sm text-violet-300">
+                        <span
+                          key={tech}
+                          className="rounded-full border border-violet-600/30 bg-violet-600/10 px-3 py-1 text-sm text-violet-300"
+                        >
                           {tech}
                         </span>
                       ))}
@@ -471,10 +548,13 @@ export default function ProjectPage() {
             </div>
           )}
 
+          {/* MEETINGS */}
           {tab === 'meetings' && (
             <div className="mx-auto w-full max-w-5xl px-4 py-8">
               <div className="mb-4 flex items-center justify-between">
-                <h2 className="text-sm font-medium text-zinc-400">{meetings.length} meetings</h2>
+                <h2 className="text-sm font-medium text-zinc-400">
+                  {meetings.length} meeting{meetings.length !== 1 ? 's' : ''}
+                </h2>
                 <button
                   onClick={() => setShowUpload(true)}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-300"
@@ -489,7 +569,9 @@ export default function ProjectPage() {
                   <Mic2 className="h-10 w-10 text-zinc-700" />
                   <div>
                     <p className="font-medium text-zinc-400">No meetings yet</p>
-                    <p className="mt-1 text-sm text-zinc-600">Upload audio recordings or paste transcripts to get started.</p>
+                    <p className="mt-1 text-sm text-zinc-600">
+                      Upload audio recordings or paste transcripts to get started.
+                    </p>
                   </div>
                   <button
                     onClick={() => setShowUpload(true)}
@@ -506,7 +588,9 @@ export default function ProjectPage() {
                       key={m.id}
                       meeting={m}
                       expanded={expandedMeeting === m.id}
-                      onToggle={() => setExpandedMeeting(expandedMeeting === m.id ? null : m.id)}
+                      onToggle={() =>
+                        setExpandedMeeting(expandedMeeting === m.id ? null : m.id)
+                      }
                     />
                   ))}
                 </div>
@@ -514,12 +598,14 @@ export default function ProjectPage() {
             </div>
           )}
 
+          {/* TASKS */}
           {tab === 'tasks' && (
             <div className="mx-auto w-full max-w-5xl px-4 py-8">
               <TaskBoard tasks={allTasks} onStatusChange={handleStatusChange} />
             </div>
           )}
 
+          {/* MEMORY */}
           {tab === 'memory' && (
             <div className="mx-auto w-full max-w-5xl px-4 py-8">
               <MemoryView
@@ -531,6 +617,7 @@ export default function ProjectPage() {
             </div>
           )}
 
+          {/* CHAT */}
           {tab === 'chat' && (
             <div className="flex flex-1 flex-col">
               <ChatInterface projectMemory={projectMemory} />
