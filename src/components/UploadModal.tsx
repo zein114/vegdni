@@ -31,8 +31,6 @@ export default function UploadModal({ projectId, projectContext, onSave, onClose
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [micError, setMicError] = useState('');
-  const [liveTranscript, setLiveTranscript] = useState('');
-  const [isChunkTranscribing, setIsChunkTranscribing] = useState(false);
 
   // Audio playback
   const [localAudioUrl, setLocalAudioUrl] = useState<string | null>(null);
@@ -42,22 +40,16 @@ export default function UploadModal({ projectId, projectContext, onSave, onClose
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const chunkIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const isChunkTranscribingRef = useRef(false);
   const activeRecordingRef = useRef(false);
   const mimeTypeRef = useRef('audio/webm');
-  const localAudioUrlRef = useRef<string | null>(null);   // mirrors localAudioUrl for cleanup
-  const liveTranscriptRef = useRef('');                   // mirrors liveTranscript for onstop callback
+  const localAudioUrlRef = useRef<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  // Keep refs in sync
   useEffect(() => { localAudioUrlRef.current = localAudioUrl; }, [localAudioUrl]);
-  useEffect(() => { liveTranscriptRef.current = liveTranscript; }, [liveTranscript]);
 
   useEffect(() => {
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
-      if (chunkIntervalRef.current) clearInterval(chunkIntervalRef.current);
       activeRecordingRef.current = false;
       mediaRecorderRef.current?.stream?.getTracks().forEach((t) => t.stop());
       if (localAudioUrlRef.current) URL.revokeObjectURL(localAudioUrlRef.current);
@@ -71,7 +63,6 @@ export default function UploadModal({ projectId, projectContext, onSave, onClose
     setResult(null);
     setEditableTranscript('');
     setFinalTranscript('');
-    setLiveTranscript('');
   }
 
   const uploadAudioToStorage = useCallback(async (blob: Blob): Promise<string | undefined> => {
@@ -104,27 +95,6 @@ export default function UploadModal({ projectId, projectContext, onSave, onClose
     if (!text) throw new Error("Couldn't transcribe anything from this audio. The file may be silent, too short, or corrupted.");
     return text;
   }, []);
-
-  // ── Live chunk transcription (fires every 10s while recording) ──────────────
-  // Re-transcribes ALL accumulated audio from the start each tick (partial WebM
-  // is not a valid audio file without the initial header, so we can't send only
-  // new chunks). Uses model=tiny for speed.
-  const runChunkTranscription = useCallback(async () => {
-    if (isChunkTranscribingRef.current || chunksRef.current.length === 0) return;
-    isChunkTranscribingRef.current = true;
-    setIsChunkTranscribing(true);
-    try {
-      const blob = new Blob(chunksRef.current, { type: mimeTypeRef.current });
-      const text = await callTranscribeAPI(blob, 'tiny');
-      setLiveTranscript(text);
-      liveTranscriptRef.current = text;
-    } catch {
-      // silent during live recording — don't interrupt the session
-    } finally {
-      isChunkTranscribingRef.current = false;
-      setIsChunkTranscribing(false);
-    }
-  }, [callTranscribeAPI]);
 
   // ── AI analysis ───────────────────────────────────────────────────────────
 
@@ -186,10 +156,6 @@ export default function UploadModal({ projectId, projectContext, onSave, onClose
 
   const startRecording = useCallback(async () => {
     setMicError('');
-    setLiveTranscript('');
-    setIsChunkTranscribing(false);
-    isChunkTranscribingRef.current = false;
-    // Revoke any old local audio URL
     if (localAudioUrlRef.current) { URL.revokeObjectURL(localAudioUrlRef.current); }
     setLocalAudioUrl(null);
     setSupabaseAudioUrl(undefined);
@@ -212,22 +178,19 @@ export default function UploadModal({ projectId, projectContext, onSave, onClose
         stream.getTracks().forEach((t) => t.stop());
         activeRecordingRef.current = false;
 
-        if (chunkIntervalRef.current) { clearInterval(chunkIntervalRef.current); chunkIntervalRef.current = null; }
-
         const blob = new Blob(chunksRef.current, { type: mimeType });
-
-        // Create a fresh local blob URL — always THIS recording
         const blobUrl = URL.createObjectURL(blob);
         setLocalAudioUrl(blobUrl);
-
-        // Upload to Supabase in background
         uploadAudioToStorage(blob).then((url) => setSupabaseAudioUrl(url));
 
-        // Go straight to review — use whatever the live chunks captured.
-        // No blocking full re-transcription here (that's what caused infinite spinner).
-        // The user can read/edit the transcript and click "Analyze" when ready.
-        setEditableTranscript(liveTranscriptRef.current);
-        setStep('review');
+        setStep('transcribing');
+        callTranscribeAPI(blob).then((text) => {
+          setEditableTranscript(text);
+          setStep('review');
+        }).catch((err) => {
+          setError(err instanceof Error ? err.message : 'Transcription failed');
+          setStep('error');
+        });
       };
 
       recorder.start(1000); // 1s chunks
@@ -239,18 +202,6 @@ export default function UploadModal({ projectId, projectContext, onSave, onClose
 
       timerRef.current = setInterval(() => setRecordingSeconds((s) => s + 1), 1000);
 
-      // First live update at 5s (Whisper is local — fast enough), then every 10s
-      const scheduleChunkTranscription = () => {
-        setTimeout(() => {
-          if (!activeRecordingRef.current) return;
-          runChunkTranscription();
-          chunkIntervalRef.current = setInterval(() => {
-            if (activeRecordingRef.current) runChunkTranscription();
-          }, 10000);
-        }, 5000);
-      };
-      scheduleChunkTranscription();
-
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Microphone access denied';
       setMicError(
@@ -259,11 +210,10 @@ export default function UploadModal({ projectId, projectContext, onSave, onClose
           : msg
       );
     }
-  }, [callTranscribeAPI, runChunkTranscription, uploadAudioToStorage]);
+  }, [callTranscribeAPI, uploadAudioToStorage]);
 
   const stopRecording = useCallback(() => {
     if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
-    if (chunkIntervalRef.current) { clearInterval(chunkIntervalRef.current); chunkIntervalRef.current = null; }
     activeRecordingRef.current = false;
     mediaRecorderRef.current?.stop();
     setIsRecording(false);
@@ -429,28 +379,6 @@ export default function UploadModal({ projectId, projectContext, onSave, onClose
                     </div>
                   </div>
 
-                  {/* Live transcript box — updates every ~15s via Gemini */}
-                  <div className="min-h-[100px] max-h-[160px] overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-950 p-4">
-                    <div className="mb-2 flex items-center gap-1.5">
-                      <span className="text-xs font-medium uppercase tracking-wide text-zinc-500">Live Transcript</span>
-                      {isChunkTranscribing && <Loader2 className="h-3 w-3 animate-spin text-violet-400" />}
-                      {isRecording && !isChunkTranscribing && (
-                        <span className="h-1.5 w-1.5 rounded-full bg-red-400 animate-pulse" />
-                      )}
-                    </div>
-                    <p className="text-sm leading-relaxed text-zinc-300">
-                      {liveTranscript || (
-                        <span className="italic text-zinc-600">
-                          {isRecording
-                            ? recordingSeconds < 8
-                              ? 'Recording… first transcript update in a few seconds'
-                              : 'Updating transcript…'
-                            : 'Transcript will appear here while you record'}
-                        </span>
-                      )}
-                    </p>
-                  </div>
-
                   {micError && (
                     <div className="flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/10 p-3 text-sm text-amber-300">
                       <MicOff className="mt-0.5 h-4 w-4 shrink-0" />
@@ -513,7 +441,6 @@ export default function UploadModal({ projectId, projectContext, onSave, onClose
                 <button
                   onClick={() => {
                     setStep('idle');
-                    setLiveTranscript('');
                     setEditableTranscript('');
                   }}
                   className="w-full text-xs text-zinc-600 transition-colors hover:text-zinc-400"
