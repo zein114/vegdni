@@ -184,7 +184,8 @@ export async function saveMeeting(
   projectId: string,
   title: string,
   transcript: string,
-  result: ProcessedMeeting
+  result: ProcessedMeeting,
+  audioUrl?: string
 ): Promise<Meeting> {
   const now = new Date().toISOString();
 
@@ -198,6 +199,7 @@ export async function saveMeeting(
       transcript,
       summary: result.summary,
       status: 'completed',
+      ...(audioUrl ? { audio_url: audioUrl } : {}),
     })
     .select()
     .single();

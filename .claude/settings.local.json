@@ -15,7 +15,8 @@
       "Bash(node -e ' *)",
       "WebSearch",
       "Bash(curl -s \"https://generativelanguage.googleapis.com/v1beta/models?key=AIzaSyDnmTjS2sgRv8BS0E0rB7M9lF_RA8p25zE\")",
-      "Bash(python3 -c \"import sys,json; [print\\(m['name']\\) for m in json.load\\(sys.stdin\\).get\\('models',[]\\)]\")"
+      "Bash(python3 -c \"import sys,json; [print\\(m['name']\\) for m in json.load\\(sys.stdin\\).get\\('models',[]\\)]\")",
+      "Bash(npx tsc *)"
     ]
   }
 }

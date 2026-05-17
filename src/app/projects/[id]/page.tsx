@@ -267,10 +267,10 @@ export default function ProjectPage() {
   }, [reload]);
 
   const handleSaveMeeting = useCallback(
-    async (title: string, transcript: string, result: ProcessedMeeting) => {
+    async (title: string, transcript: string, result: ProcessedMeeting, audioUrl?: string) => {
       setSaving(true);
       try {
-        const newMeeting = await dbSaveMeeting(id, title, transcript, result);
+        const newMeeting = await dbSaveMeeting(id, title, transcript, result, audioUrl);
         await reload();
         setShowUpload(false);
         setExpandedMeeting(newMeeting.id);
