@@ -62,8 +62,10 @@ export default function UploadModal({ projectId, projectContext, onSave, onClose
       try {
         const res = await fetch('/api/transcribe', { method: 'POST', body: formData });
         if (!res.ok) {
-          const { error: err } = await res.json();
-          throw new Error(err ?? 'Transcription failed');
+          const body = await res.text();
+          let msg = 'Transcription failed';
+          try { msg = JSON.parse(body).error ?? msg; } catch { msg = body || msg; }
+          throw new Error(msg);
         }
         const { transcript: t } = await res.json();
         setTranscript(t);
@@ -87,8 +89,10 @@ export default function UploadModal({ projectId, projectContext, onSave, onClose
           body: JSON.stringify({ transcript: text, projectContext }),
         });
         if (!res.ok) {
-          const { error: err } = await res.json();
-          throw new Error(err ?? 'Processing failed');
+          const body = await res.text();
+          let msg = 'Processing failed';
+          try { msg = JSON.parse(body).error ?? msg; } catch { msg = body || msg; }
+          throw new Error(msg);
         }
         const data = (await res.json()) as ProcessedMeeting;
         setResult(data);
@@ -370,7 +374,7 @@ export default function UploadModal({ projectId, projectContext, onSave, onClose
                   )}
 
                   <p className="text-xs text-zinc-600">
-                    Audio is sent to Gemini AI for transcription after you stop recording
+                    Audio is sent to Whisper AI for transcription after you stop recording
                   </p>
                 </div>
               )}
@@ -389,8 +393,8 @@ export default function UploadModal({ projectId, projectContext, onSave, onClose
                 </p>
                 <p className="mt-1 text-sm text-zinc-400">
                   {step === 'transcribing'
-                    ? 'Gemini AI is converting your audio to text'
-                    : 'Extracting tasks, decisions, and insights'}
+                    ? 'Whisper AI is converting your audio to text'
+                    : 'Gemini AI is extracting tasks, decisions, and insights'}
                 </p>
               </div>
               <div className="flex gap-1.5">

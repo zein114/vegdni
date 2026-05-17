@@ -19,41 +19,48 @@ The JSON must exactly match this structure:
 Extract all action items as tasks. Identify the person responsible when mentioned. Be thorough.`;
 
 export async function POST(request: Request) {
-  const { transcript, projectContext } = (await request.json()) as {
-    transcript: string;
-    projectContext?: string;
-  };
-
-  if (!transcript?.trim()) {
-    return Response.json({ error: 'No transcript provided' }, { status: 400 });
-  }
-
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return Response.json({ error: 'GEMINI_API_KEY not configured' }, { status: 503 });
-  }
-
-  const google = createGoogleGenerativeAI({ apiKey });
-
-  const contextSection = projectContext
-    ? `\n\nProject context from previous meetings:\n${projectContext}`
-    : '';
-
-  const { text } = await generateText({
-    model: google('gemini-1.5-flash'),
-    system: SYSTEM,
-    prompt: `Meeting transcript:${contextSection}\n\n${transcript}`,
-  });
-
-  // Strip markdown code fences if Gemini wraps the JSON
-  const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-
-  let parsed: ProcessedMeeting;
   try {
-    parsed = JSON.parse(cleaned) as ProcessedMeeting;
-  } catch {
-    return Response.json({ error: 'Failed to parse AI response' }, { status: 500 });
-  }
+    const { transcript, projectContext } = (await request.json()) as {
+      transcript: string;
+      projectContext?: string;
+    };
 
-  return Response.json(parsed);
+    if (!transcript?.trim()) {
+      return Response.json({ error: 'No transcript provided' }, { status: 400 });
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return Response.json({ error: 'GEMINI_API_KEY not configured' }, { status: 503 });
+    }
+
+    const google = createGoogleGenerativeAI({ apiKey });
+
+    const contextSection = projectContext
+      ? `\n\nProject context from previous meetings:\n${projectContext}`
+      : '';
+
+    const { text } = await generateText({
+      model: google('gemini-2.5-flash'),
+      system: SYSTEM,
+      prompt: `Meeting transcript:${contextSection}\n\n${transcript}`,
+    });
+
+    // Strip markdown code fences if Gemini wraps the JSON
+    const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+
+    let parsed: ProcessedMeeting;
+    try {
+      parsed = JSON.parse(cleaned) as ProcessedMeeting;
+    } catch {
+      console.error('[process] Gemini response not valid JSON:', cleaned);
+      return Response.json({ error: `AI returned invalid JSON: ${cleaned.slice(0, 200)}` }, { status: 500 });
+    }
+
+    return Response.json(parsed);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Processing failed';
+    console.error('[process]', err);
+    return Response.json({ error: message }, { status: 500 });
+  }
 }

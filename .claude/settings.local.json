@@ -4,7 +4,18 @@
       "mcp__Claude_Preview__preview_start",
       "Bash(npx next *)",
       "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://localhost:3001)",
-      "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://localhost:3000)"
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://localhost:3000)",
+      "Bash(npm run *)",
+      "Bash(grep -E \"^\\(ai|date-fns|@ai-sdk\\)$\")",
+      "Bash(npm install *)",
+      "Bash(node -e \"const openai = require\\('openai'\\); console.log\\('version:', require\\('./node_modules/openai/package.json'\\).version\\); console.log\\('toFile exported:', typeof openai.toFile\\)\")",
+      "Bash(node -e \"const ai = require\\('ai'\\); console.log\\('ai version:', require\\('./node_modules/ai/package.json'\\).version\\)\")",
+      "Bash(node -e \"console.log\\('@ai-sdk/google:', require\\('./node_modules/@ai-sdk/google/package.json'\\).version\\); console.log\\('@ai-sdk/openai:', require\\('./node_modules/@ai-sdk/openai/package.json'\\).version\\); console.log\\('date-fns:', require\\('./node_modules/date-fns/package.json'\\).version\\)\")",
+      "Bash(node -e \"const ai = require\\('ai'\\); const r = ai.streamText; console.log\\('streamText:', typeof r\\); const gen = ai.generateText; console.log\\('generateText:', typeof gen\\)\")",
+      "Bash(node -e ' *)",
+      "WebSearch",
+      "Bash(curl -s \"https://generativelanguage.googleapis.com/v1beta/models?key=AIzaSyDnmTjS2sgRv8BS0E0rB7M9lF_RA8p25zE\")",
+      "Bash(python3 -c \"import sys,json; [print\\(m['name']\\) for m in json.load\\(sys.stdin\\).get\\('models',[]\\)]\")"
     ]
   }
 }

@@ -95,12 +95,20 @@ export default function TaskBoard({ tasks, onStatusChange }: Props) {
                         {task.assignee}
                       </span>
                     )}
-                    {task.deadline && (
-                      <span className="flex items-center gap-1">
-                        <Calendar className="h-3 w-3" />
-                        {formatDistanceToNow(new Date(task.deadline), { addSuffix: true })}
-                      </span>
-                    )}
+                    {task.deadline && (() => {
+                      const d = new Date(task.deadline);
+                      return isNaN(d.getTime()) ? (
+                        <span className="flex items-center gap-1">
+                          <Calendar className="h-3 w-3" />
+                          {task.deadline}
+                        </span>
+                      ) : (
+                        <span className="flex items-center gap-1">
+                          <Calendar className="h-3 w-3" />
+                          {formatDistanceToNow(d, { addSuffix: true })}
+                        </span>
+                      );
+                    })()}
                     <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${cfg.color} bg-black/20`}>
                       {cfg.label}
                     </span>

@@ -21,7 +21,7 @@ Answer questions concisely and accurately based on the project memory provided. 
 ${projectMemory ? `\n--- PROJECT MEMORY ---\n${projectMemory}\n--- END MEMORY ---` : ''}`;
 
   const result = streamText({
-    model: google('gemini-1.5-flash'),
+    model: google('gemini-2.5-flash'),
     system: systemPrompt,
     messages,
   });
