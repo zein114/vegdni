@@ -1,5 +1,5 @@
 import { generateText } from 'ai';
-import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import { createGroq } from '@ai-sdk/groq';
 import type { ProcessedMeeting } from '@/lib/types';
 
 const SYSTEM = `You are a meeting analysis AI. Analyze the meeting transcript and return ONLY valid JSON — no markdown, no code blocks, just the raw JSON object.
@@ -31,31 +31,30 @@ export async function POST(request: Request) {
       return Response.json({ error: 'No transcript provided' }, { status: 400 });
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env.GROQ_API_KEY;
     if (!apiKey) {
-      return Response.json({ error: 'GEMINI_API_KEY not configured' }, { status: 503 });
+      return Response.json({ error: 'GROQ_API_KEY not configured' }, { status: 503 });
     }
 
-    const google = createGoogleGenerativeAI({ apiKey });
+    const groq = createGroq({ apiKey });
 
     const contextSection = projectContext
       ? `\n\n---\nPROJECT CONTEXT (background reference only — do NOT extract from this):\n${projectContext}\n---`
       : '';
 
     const { text } = await generateText({
-      model: google('gemini-2.5-flash'),
+      model: groq('llama-3.3-70b-versatile'),
       system: SYSTEM,
       prompt: `${contextSection}\n\nMEETING TRANSCRIPT TO ANALYZE (extract ONLY from this):\n${transcript}`,
     });
 
-    // Strip markdown code fences if Gemini wraps the JSON
     const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
 
     let parsed: ProcessedMeeting;
     try {
       parsed = JSON.parse(cleaned) as ProcessedMeeting;
     } catch {
-      console.error('[process] Gemini response not valid JSON:', cleaned);
+      console.error('[process] Groq response not valid JSON:', cleaned);
       return Response.json({ error: `AI returned invalid JSON: ${cleaned.slice(0, 200)}` }, { status: 500 });
     }
 

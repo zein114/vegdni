@@ -1,5 +1,5 @@
 import { streamText } from 'ai';
-import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import { createGroq } from '@ai-sdk/groq';
 
 export async function POST(request: Request) {
   const { messages, projectMemory } = (await request.json()) as {
@@ -7,12 +7,12 @@ export async function POST(request: Request) {
     projectMemory?: string;
   };
 
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) {
-    return Response.json({ error: 'GEMINI_API_KEY not configured' }, { status: 503 });
+    return Response.json({ error: 'GROQ_API_KEY not configured' }, { status: 503 });
   }
 
-  const google = createGoogleGenerativeAI({ apiKey });
+  const groq = createGroq({ apiKey });
 
   const systemPrompt = `You are an intelligent project memory assistant. You have access to all meeting records for this team project and can answer questions about decisions, tasks, blockers, technologies, and project history.
 
@@ -21,7 +21,7 @@ Answer questions concisely and accurately based on the project memory provided. 
 ${projectMemory ? `\n--- PROJECT MEMORY ---\n${projectMemory}\n--- END MEMORY ---` : ''}`;
 
   const result = streamText({
-    model: google('gemini-2.5-flash'),
+    model: groq('llama-3.3-70b-versatile'),
     system: systemPrompt,
     messages,
   });
