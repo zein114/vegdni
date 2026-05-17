@@ -27,7 +27,6 @@ export default function ChatInterface({ projectMemory }: Props) {
   const [isLoading, setIsLoading] = useState(false);
   const [noApiKey, setNoApiKey] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -52,9 +51,7 @@ export default function ChatInterface({ projectMemory }: Props) {
 
         if (!res.ok) {
           const data = await res.json();
-          if (data.error?.includes('GEMINI_API_KEY')) {
-            setNoApiKey(true);
-          }
+          if (data.error?.includes('GEMINI_API_KEY')) setNoApiKey(true);
           throw new Error(data.error ?? 'Chat failed');
         }
 
@@ -67,12 +64,8 @@ export default function ChatInterface({ projectMemory }: Props) {
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
-          const chunk = decoder.decode(value, { stream: true });
-          assistant += chunk;
-          setMessages((prev) => [
-            ...prev.slice(0, -1),
-            { role: 'assistant', content: assistant },
-          ]);
+          assistant += decoder.decode(value, { stream: true });
+          setMessages((prev) => [...prev.slice(0, -1), { role: 'assistant', content: assistant }]);
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Something went wrong';
@@ -85,22 +78,19 @@ export default function ChatInterface({ projectMemory }: Props) {
   );
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      send(input);
-    }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input); }
   };
 
   return (
     <div className="flex h-full flex-col">
       {messages.length === 0 && (
-        <div className="flex flex-1 flex-col items-center justify-center gap-6 px-4 py-12">
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-violet-600/10">
-            <Sparkles className="h-8 w-8 text-violet-400" />
+        <div className="flex flex-1 flex-col items-center justify-center gap-6 px-4 py-12 fade-in">
+          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 dark:bg-blue-900/20">
+            <Sparkles className="h-8 w-8 text-blue-500" />
           </div>
           <div className="text-center">
-            <h3 className="text-lg font-semibold text-white">Ask your project anything</h3>
-            <p className="mt-2 text-sm text-zinc-400">
+            <h3 className="text-lg font-semibold text-slate-800 dark:text-slate-200">Ask your project anything</h3>
+            <p className="mt-2 text-sm text-slate-400 dark:text-slate-500">
               I have memory of all your meetings — decisions, tasks, blockers, and more.
             </p>
           </div>
@@ -109,7 +99,7 @@ export default function ChatInterface({ projectMemory }: Props) {
               <button
                 key={prompt}
                 onClick={() => send(prompt)}
-                className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-left text-xs text-zinc-400 transition-colors hover:border-violet-600/50 hover:bg-violet-600/5 hover:text-violet-300"
+                className="rounded-lg border border-(--border) bg-(--surface) px-3 py-2.5 text-left text-xs text-slate-500 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600 dark:text-slate-400 dark:hover:border-blue-700 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
               >
                 {prompt}
               </button>
@@ -117,11 +107,11 @@ export default function ChatInterface({ projectMemory }: Props) {
           </div>
 
           {noApiKey && (
-            <div className="mt-2 rounded-lg border border-amber-500/20 bg-amber-500/10 p-4 text-sm text-amber-300 max-w-lg w-full">
-              <p className="font-medium">OpenAI API key not configured</p>
-              <p className="mt-1 text-amber-400/80">
-                Add <code className="rounded bg-zinc-800 px-1 text-zinc-300">GEMINI_API_KEY</code> to{' '}
-                <code className="rounded bg-zinc-800 px-1 text-zinc-300">.env.local</code> to enable the AI assistant.
+            <div className="mt-2 w-full max-w-lg rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-700 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-400">
+              <p className="font-medium">API key not configured</p>
+              <p className="mt-1">
+                Add <code className="rounded bg-(--surface-2) px-1 text-slate-600 dark:text-slate-300">GEMINI_API_KEY</code> to{' '}
+                <code className="rounded bg-(--surface-2) px-1 text-slate-600 dark:text-slate-300">.env.local</code> to enable the AI assistant.
               </p>
             </div>
           )}
@@ -129,28 +119,28 @@ export default function ChatInterface({ projectMemory }: Props) {
       )}
 
       {messages.length > 0 && (
-        <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+        <div className="flex-1 overflow-y-auto space-y-4 px-4 py-4">
           {messages.map((msg, i) => (
-            <div key={i} className={`flex gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+            <div key={i} className={`flex gap-3 fade-in ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
               {msg.role === 'assistant' && (
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-violet-600/20">
-                  <Bot className="h-4 w-4 text-violet-400" />
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-900/30">
+                  <Bot className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                 </div>
               )}
               <div
                 className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm ${
                   msg.role === 'user'
-                    ? 'rounded-tr-sm bg-violet-600 text-white'
-                    : 'rounded-tl-sm bg-zinc-800 text-zinc-100'
+                    ? 'rounded-tr-sm bg-blue-600 text-white'
+                    : 'rounded-tl-sm border border-(--border) bg-(--surface) text-slate-700 dark:text-slate-300'
                 }`}
               >
                 {msg.content || (isLoading && i === messages.length - 1 ? (
-                  <Loader2 className="h-4 w-4 animate-spin text-zinc-400" />
+                  <Loader2 className="h-4 w-4 animate-spin text-slate-400" />
                 ) : '')}
               </div>
               {msg.role === 'user' && (
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-700">
-                  <User className="h-4 w-4 text-zinc-300" />
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-(--surface-2)">
+                  <User className="h-4 w-4 text-slate-500 dark:text-slate-400" />
                 </div>
               )}
             </div>
@@ -159,12 +149,11 @@ export default function ChatInterface({ projectMemory }: Props) {
         </div>
       )}
 
-      <div className="border-t border-zinc-800 p-4">
-        <div className="flex items-end gap-2 rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-2 focus-within:border-violet-500">
+      <div className="border-t border-(--border) bg-(--surface) p-4">
+        <div className="flex items-end gap-2 rounded-xl border border-(--border) bg-(--surface-2) px-3 py-2 focus-within:border-blue-400">
           <textarea
-            ref={textareaRef}
             rows={1}
-            className="flex-1 resize-none bg-transparent text-sm text-white placeholder-zinc-500 focus:outline-none"
+            className="flex-1 resize-none bg-transparent text-sm text-slate-800 placeholder-slate-400 focus:outline-none dark:text-slate-200 dark:placeholder-slate-500"
             placeholder="Ask about decisions, tasks, blockers…"
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -173,12 +162,12 @@ export default function ChatInterface({ projectMemory }: Props) {
           <button
             onClick={() => send(input)}
             disabled={!input.trim() || isLoading}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-violet-600 text-white transition-colors hover:bg-violet-500 disabled:opacity-40"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white transition-colors hover:bg-blue-700 disabled:opacity-40"
           >
             {isLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
           </button>
         </div>
-        <p className="mt-2 text-center text-xs text-zinc-600">Enter to send · Shift+Enter for new line</p>
+        <p className="mt-2 text-center text-xs text-slate-400 dark:text-slate-500">Enter to send · Shift+Enter for new line</p>
       </div>
     </div>
   );

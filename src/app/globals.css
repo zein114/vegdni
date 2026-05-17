@@ -1,20 +1,27 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg: #09090b;
-  --surface: #111115;
-  --surface-raised: #18181f;
-  --border: #27272a;
-  --border-subtle: #1e1e26;
-  --text: #fafafa;
-  --text-muted: #71717a;
-  --accent: #7c3aed;
-  --accent-light: #a78bfa;
+  --bg: #f3f7ff;
+  --surface: #ffffff;
+  --surface-2: #eef3ff;
+  --border: #dde8f5;
+  --sk-1: #e4ecf9;
+  --sk-2: #edf3ff;
+}
+
+html.dark {
+  --bg: #0c1628;
+  --surface: #132038;
+  --surface-2: #1a2d4a;
+  --border: #243a5e;
+  --sk-1: #1a2d47;
+  --sk-2: #223559;
 }
 
 @theme inline {
   --color-background: var(--bg);
-  --color-foreground: var(--text);
+  --color-foreground: #0f172a;
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
@@ -30,9 +37,13 @@ body {
 
 body {
   background: var(--bg);
-  color: var(--text);
+  color: var(--color-foreground);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+html.dark body {
+  color: #e8f0fe;
 }
 
 ::-webkit-scrollbar {
@@ -43,11 +54,17 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #3f3f46;
+  background: #c8d8f0;
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #52525b;
+  background: #94b4e0;
+}
+html.dark ::-webkit-scrollbar-thumb {
+  background: #2a3d5e;
+}
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: #3a5278;
 }
 
 @keyframes shimmer {
@@ -56,19 +73,40 @@ body {
 }
 
 .skeleton {
-  background: linear-gradient(90deg, #1e1e2e 25%, #27272a 50%, #1e1e2e 75%);
+  background: linear-gradient(90deg, var(--sk-1) 25%, var(--sk-2) 50%, var(--sk-1) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
 }
 
 @keyframes fade-in {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .fade-in {
   animation: fade-in 0.3s ease-out;
 }
+
+@keyframes record-pulse {
+  0%, 100% { opacity: 0.15; }
+  50% { opacity: 0.45; }
+}
+
+.animate-record-pulse {
+  animation: record-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes bar-bounce-1 { 0%, 100% { height: 4px; } 50% { height: 18px; } }
+@keyframes bar-bounce-2 { 0%, 100% { height: 8px; } 50% { height: 22px; } }
+@keyframes bar-bounce-3 { 0%, 100% { height: 12px; } 50% { height: 14px; } }
+@keyframes bar-bounce-4 { 0%, 100% { height: 6px; } 50% { height: 20px; } }
+@keyframes bar-bounce-5 { 0%, 100% { height: 10px; } 50% { height: 16px; } }
+
+.wave-bar-1 { animation: bar-bounce-1 0.9s ease-in-out infinite; }
+.wave-bar-2 { animation: bar-bounce-2 0.9s ease-in-out infinite 0.1s; }
+.wave-bar-3 { animation: bar-bounce-3 0.9s ease-in-out infinite 0.2s; }
+.wave-bar-4 { animation: bar-bounce-4 0.9s ease-in-out infinite 0.15s; }
+.wave-bar-5 { animation: bar-bounce-5 0.9s ease-in-out infinite 0.05s; }
 
 .glass {
   backdrop-filter: blur(12px);
